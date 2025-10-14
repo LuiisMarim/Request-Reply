@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from typing import Dict, List, Tuple
 
 import cv2
@@ -105,9 +106,37 @@ class DataValidator:
             logger.info("Gerando relatório de validação em: %s", report_path)
 
             results = validate_dataset(input_dir)
+            
+            # Contador de imagens válidas e inválidas
+            valid_count = 0
+            invalid_count = 0
+            
+            # Copia imagens válidas para o diretório de saída, mantendo estrutura
+            for r in results:
+                if r["valid"] == "True":
+                    valid_count += 1
+                    # Preserva a estrutura de diretórios (autistic/non_autistic)
+                    rel_path = os.path.relpath(r["file"], input_dir)
+                    output_path = os.path.join(output_dir, rel_path)
+                    
+                    # Cria diretórios necessários
+                    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+                    
+                    # Copia o arquivo
+                    shutil.copy2(r["file"], output_path)
+                    logger.debug("Copiada imagem válida: %s -> %s", r["file"], output_path)
+                else:
+                    invalid_count += 1
+                    logger.warning("Imagem inválida ignorada: %s - %s", r["file"], r.get("error", ""))
 
+            # Gera relatório HTML
             with open(report_path, "w", encoding="utf-8") as f:
-                f.write("<html><body><h1>Data Quality Report</h1><ul>")
+                f.write("<html><body><h1>Data Quality Report</h1>")
+                f.write(f"<h2>Resumo</h2>")
+                f.write(f"<p><strong>Imagens válidas:</strong> {valid_count}</p>")
+                f.write(f"<p><strong>Imagens inválidas:</strong> {invalid_count}</p>")
+                f.write(f"<p><strong>Taxa de sucesso:</strong> {valid_count/(valid_count+invalid_count)*100:.1f}%</p>")
+                f.write("<h2>Detalhes</h2><ul>")
                 for r in results:
                     color = "green" if r["valid"] == "True" else "red"
                     f.write(
@@ -115,7 +144,8 @@ class DataValidator:
                     )
                 f.write("</ul></body></html>")
 
-            logger.info("Relatório de validação gerado com sucesso em: %s", report_path)
+            logger.info("Validação concluída: %d válidas, %d inválidas. Relatório em: %s", 
+                       valid_count, invalid_count, report_path)
             return True
 
         except Exception as exc:

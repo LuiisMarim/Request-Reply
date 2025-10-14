@@ -70,7 +70,7 @@ class TrainResponse:
     """
 
     success: bool
-    model_path: str
+    model_path: Optional[str]
     metrics: Optional[Metrics] = None
     fairness_report_path: Optional[str] = None
     xai_report_path: Optional[str] = None
@@ -80,9 +80,10 @@ class TrainResponse:
             logger.error("Valor inválido para success: %s", self.success)
             raise ValueError("O campo 'success' deve ser um booleano.")
 
-        if not self.model_path:
-            logger.error("Caminho do modelo não pode ser vazio.")
-            raise ValueError("O campo 'model_path' não pode ser vazio.")
+        # Só valida model_path se success for True
+        if self.success and not self.model_path:
+            logger.error("Caminho do modelo não pode ser vazio quando success=True.")
+            raise ValueError("O campo 'model_path' não pode ser vazio quando success=True.")
 
         if self.metrics is not None and not isinstance(self.metrics, Metrics):
             logger.error("Tipo inválido para metrics: %s", type(self.metrics))

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 
 from application.use_cases.validate_data import ValidateDataUseCase
@@ -16,6 +17,18 @@ from application.dto.infer_dto import InferRequest
 from application.dto.benchmark_dto import BenchmarkRequest
 from infrastructure.data.validators import DataValidator
 from infrastructure.vision.au_extractor_openface import OpenFaceAUExtractor
+from infrastructure.vision.au_extractor_mock import MockAUExtractor
+from infrastructure.models.random_forest import RandomForestClassifierWrapper
+from infrastructure.xai.shap_explainer import ShapTabularExplainer
+from infrastructure.fairness.audit import FairlearnAuditor
+
+# Importação condicional do torch
+try:
+    import torch
+    TORCH_AVAILABLE = True
+except ImportError:
+    TORCH_AVAILABLE = False
+    torch = None
 
 logger = logging.getLogger(__name__)
 
@@ -82,33 +95,62 @@ def main() -> None:
             if not args.input.strip() or not args.out.strip():
                 raise ValueError("Parâmetros inválidos para extract-features.")
             req = ExtractFeaturesRequest(args.input, args.out, args.profile)
-            extractor = OpenFaceAUExtractor(
-                openface_bin=r"C:\Users\luisa\OneDrive\Documentos\Request-Reply\project\OpenFace\FeatureExtraction.exe"
-            )
+            
+            # Usa extrator multimodal (versão simplificada funcional)
+            from infrastructure.vision.simple_multimodal_extractor import SimpleMultimodalExtractor
+            logger.info("Usando SimpleMultimodalExtractor (profile=%s) - versão multimodal funcional", args.profile)
+            extractor = SimpleMultimodalExtractor()
+            
             res = ExtractFeaturesUseCase(extractor).execute(req)
-            print(f"✅ Features extraídas em {res.features_dir}")
-            logger.info("Extração de features concluída em %s", res.features_dir)
+            print(f"✅ Features multimodais extraídas em {res.features_dir}")
+            logger.info("Extração multimodal concluída em %s", res.features_dir)
 
         elif args.command == "train":
             if not args.features.strip() or not args.models_dir.strip():
                 raise ValueError("Parâmetros inválidos para train.")
             req = TrainRequest(
-                features_path=args.features,
+                features_dir=args.features,
                 models_dir=args.models_dir,
                 protocol=args.protocol,
                 profile=args.profile,
                 enable_xai=args.enable_xai,
                 audit_fairness=args.audit_fairness,
             )
-            res = TrainUseCase().execute(req)
-            print(f"✅ Treino concluído. Modelos em {res.models_dir}")
-            logger.info("Treinamento concluído. Modelos em %s", res.models_dir)
+            
+            # Usa classificador híbrido funcional
+            from infrastructure.models.simple_hybrid_classifier import SimpleHybridTEAClassifier
+            classifier = SimpleHybridTEAClassifier(
+                rf_params={'n_estimators': 500, 'max_depth': None, 'random_state': 42},
+                calibration_method="sigmoid",
+                random_state=42
+            )
+            logger.info("Usando SimpleHybridTEAClassifier (RF calibrado, profile  =%s)", args.profile)
+            
+            explainer = ShapTabularExplainer() if args.enable_xai else None
+            auditor = FairlearnAuditor() if args.audit_fairness else None
+            
+            res = TrainUseCase(classifier, explainer, auditor).execute(req)
+            print(f"✅ Treino concluído. Modelos em {res.model_path}")
+            logger.info("Treinamento concluído. Modelos em %s", res.model_path)
 
         elif args.command == "infer":
             if not args.input.strip() or not args.models_dir.strip() or not args.out.strip():
                 raise ValueError("Parâmetros inválidos para infer.")
             req = InferRequest(args.input, args.models_dir, args.out)
-            res = InferUseCase().execute(req)
+            
+            # Instancia classificador para inferência
+            # Tenta carregar o tipo de modelo baseado nos arquivos existentes
+            model_path = os.path.join(args.models_dir, "model.pkl")
+            if os.path.exists(model_path):
+                # Usa classificador híbrido para inferência
+                from infrastructure.models.simple_hybrid_classifier import SimpleHybridTEAClassifier
+                classifier = SimpleHybridTEAClassifier()
+                classifier.load(model_path)
+                logger.info("SimpleHybridTEAClassifier carregado para inferência")
+            else:
+                raise FileNotFoundError(f"Modelo não encontrado em: {model_path}")
+            
+            res = InferUseCase(classifier).execute(req)
             print(f"✅ Inferência concluída. Relatórios em {res.output_dir}")
             logger.info("Inferência concluída. Relatórios em %s", res.output_dir)
 
