@@ -92,3 +92,5 @@ features/
 # Configurações específicas do projeto
 config.ini
 settings/
+
+node_modules/

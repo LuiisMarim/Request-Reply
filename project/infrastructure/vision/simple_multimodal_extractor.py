@@ -265,9 +265,9 @@ class SimpleMultimodalExtractor(IAUExtractorService):
             json.dump(stats, f, indent=2)
 
     def _apply_simple_fusion(
-        self, 
+        self,
         aus: np.ndarray,
-        microexps: np.ndarray, 
+        microexps: np.ndarray,
         embeddings: np.ndarray,
         fuzzy: np.ndarray
     ) -> np.ndarray:
@@ -277,36 +277,45 @@ class SimpleMultimodalExtractor(IAUExtractorService):
         # Pesos de atenção por modalidade
         attention_weights = {
             "aus": 0.4,        # Action Units - alta importância
-            "microexps": 0.2,  # Microexpressões - média importância  
+            "microexps": 0.2,  # Microexpressões - média importância
             "embeddings": 0.3, # Embeddings - alta importância
             "fuzzy": 0.1       # Fuzzy - baixa importância
         }
-        
-        # Normalização simples (z-score)
+
+        # Normalização simples (min-max para evitar problemas com 1 amostra)
         def simple_normalize(X):
-            mean = np.mean(X, axis=0, keepdims=True)
-            std = np.std(X, axis=0, keepdims=True)
-            std = np.where(std == 0, 1, std)  # Evita divisão por zero
-            return (X - mean) / std
-        
+            if X.shape[0] == 1:
+                # Para 1 amostra, apenas aplica normalização min-max simples
+                X_min = np.min(X, axis=1, keepdims=True)
+                X_max = np.max(X, axis=1, keepdims=True)
+                X_range = X_max - X_min
+                X_range = np.where(X_range == 0, 1, X_range)  # Evita divisão por zero
+                return (X - X_min) / X_range
+            else:
+                # Para múltiplas amostras, usa z-score
+                mean = np.mean(X, axis=0, keepdims=True)
+                std = np.std(X, axis=0, keepdims=True)
+                std = np.where(std == 0, 1, std)  # Evita divisão por zero
+                return (X - mean) / std
+
         # Normaliza cada modalidade
         aus_norm = simple_normalize(aus)
         microexps_norm = simple_normalize(microexps)
         embeddings_norm = simple_normalize(embeddings)
         fuzzy_norm = simple_normalize(fuzzy)
-        
+
         # Aplica pesos de atenção
         weighted_aus = aus_norm * attention_weights["aus"]
         weighted_microexps = microexps_norm * attention_weights["microexps"]
         weighted_embeddings = embeddings_norm * attention_weights["embeddings"]
         weighted_fuzzy = fuzzy_norm * attention_weights["fuzzy"]
-        
+
         # Concatena features fusionadas
         fused_features = np.concatenate([
-            weighted_aus, weighted_microexps, 
+            weighted_aus, weighted_microexps,
             weighted_embeddings, weighted_fuzzy
         ], axis=1)
-        
+
         return fused_features
 
     def _save_csv_format(self, output_dir: str, fused_features: np.ndarray, metadata: List[Dict]) -> None:
